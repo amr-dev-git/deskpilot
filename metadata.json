@@ -1,5 +1,5 @@
 {
-  "name": "Freefall",
-  "description": "Open-source, model-agnostic computer-use agent brain and documentation site",
+  "name": "DeskPilot",
+  "description": "Open-source voice and vision AI co-pilot for Windows desktop control.",
   "requestFramePermissions": []
 }

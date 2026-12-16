@@ -1,0 +1,312 @@
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { WebSocketServer } from 'ws';
+import { parseAll, matchInstant } from './lib/commands.js';
+import { evaluateCommand } from './lib/safety.js';
+import { handleMcpRpc, MCP_TOOLS, verifyMcpAuth } from './lib/mcp.js';
+import {
+  DEFAULT_KEY_ENVS,
+  MODES,
+  attachProtocolWebSocket,
+  loadBenchmarksSummary,
+  loadTestedModels,
+  runDeskPilotText,
+} from './lib/session.js';
+import { EncryptedLocalStore, type Mode, type Platform } from './lib/storage.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT || 3000);
+const HOST = '0.0.0.0';
+
+async function startServer() {
+  const app = express();
+  const store = new EncryptedLocalStore();
+  await store.init();
+
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      name: 'deskpilot',
+      appName: 'DeskPilot',
+      version: '0.2.0',
+      tagline: 'Open-source voice and vision AI co-pilot for Windows desktop control.',
+      runtime: 'nodejs',
+      stack: 'Electron + React + TypeScript',
+      storage: store.getStorageInfo(),
+      modes: MODES,
+      ws_endpoint: '/v1/session',
+      mcp_endpoint: '/api/mcp',
+    });
+  });
+
+  app.get('/api/state', (_req, res) => {
+    res.json({
+      history: store.listHistory(),
+      macros: store.listMacros(),
+      settings: store.getSettings(),
+      storage: store.getStorageInfo(),
+      mcpTools: MCP_TOOLS,
+    });
+  });
+
+  app.patch('/api/settings', async (req, res) => {
+    const body = req.body || {};
+    const patch: Record<string, unknown> = {};
+    if (body.defaultMode && MODES.includes(body.defaultMode)) patch.defaultMode = body.defaultMode;
+    if (body.defaultPlatform && ['windows', 'macos', 'linux'].includes(body.defaultPlatform)) {
+      patch.defaultPlatform = body.defaultPlatform;
+    }
+    if (typeof body.confirmations === 'boolean') patch.confirmations = body.confirmations;
+    if (typeof body.mcpEnabled === 'boolean') patch.mcpEnabled = body.mcpEnabled;
+    if (typeof body.activeProvider === 'string' && body.activeProvider.trim()) {
+      patch.activeProvider = body.activeProvider.trim().slice(0, 120);
+    }
+    const updated = await store.updateSettings(patch);
+    res.json({ settings: updated });
+  });
+
+  app.post('/api/instant', (req, res) => {
+    const { text, platform = 'windows', width = 1920, height = 1080, pointer = null } = req.body || {};
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({ error: 'text is required' });
+    }
+    const intent = matchInstant(text, { platform, width, height, pointer });
+    return res.json({ matched: Boolean(intent), intent });
+  });
+
+  app.post('/api/parse', (req, res) => {
+    const { text, width = 1920, height = 1080, elements = null } = req.body || {};
+    if (typeof text !== 'string') {
+      return res.status(400).json({ error: 'text must be a string' });
+    }
+    return res.json(parseAll(text, { width, height, elements }));
+  });
+
+  const PLATFORMS: Platform[] = ['windows', 'macos', 'linux'];
+
+  app.post('/api/safety/check', (req, res) => {
+    const settings = store.getSettings();
+    const {
+      lines,
+      text,
+      mode = settings.defaultMode,
+      confirmations = settings.confirmations,
+      platform = settings.defaultPlatform,
+      width = 1920,
+      height = 1080,
+      elements = null,
+    } = req.body || {};
+    const input = typeof lines === 'string' ? lines : typeof text === 'string' ? text : '';
+    if (!input.trim()) {
+      return res.status(400).json({ error: 'lines or text is required' });
+    }
+    const safeMode: Mode = MODES.includes(mode as Mode) ? (mode as Mode) : settings.defaultMode;
+    const safePlatform: Platform = PLATFORMS.includes(platform as Platform)
+      ? (platform as Platform)
+      : settings.defaultPlatform;
+    const { items } = parseAll(input, { width: Number(width) || 1920, height: Number(height) || 1080, elements });
+    const results = items.map((item) => ({
+      line: item.raw,
+      command: item,
+      verdict: evaluateCommand(item, { mode: safeMode, confirmations: Boolean(confirmations), platform: safePlatform }),
+    }));
+    return res.json({ mode: safeMode, confirmations: Boolean(confirmations), platform: safePlatform, results });
+  });
+
+  // Action history + task execution persisted in local encrypted JSON store
+  app.get('/api/history', (_req, res) => {
+    res.json({ history: store.listHistory() });
+  });
+
+  app.post('/api/tasks', async (req, res) => {
+    const settings = store.getSettings();
+    const {
+      text,
+      mode = settings.defaultMode,
+      confirmations = settings.confirmations,
+      platform = settings.defaultPlatform,
+    } = req.body || {};
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({ error: 'text is required' });
+    }
+    if (!MODES.includes(mode as Mode)) {
+      return res.status(400).json({ error: `mode must be one of ${MODES.join(', ')}` });
+    }
+    if (!PLATFORMS.includes(platform as Platform)) {
+      return res.status(400).json({ error: `platform must be one of ${PLATFORMS.join(', ')}` });
+    }
+    const plan = runDeskPilotText(text.trim(), {
+      mode: mode as Mode,
+      confirmations: Boolean(confirmations),
+      platform: platform as Platform,
+    });
+    const denied = plan.steps.find((s) => s.verdict.action === 'deny');
+    const confirmStep = plan.steps.find((s) => s.verdict.action === 'confirm');
+    const entry = await store.addHistory({
+      text: text.trim(),
+      mode: mode as Mode,
+      platform: platform as Platform,
+      source: 'http',
+      matched: plan.matched,
+      status: denied ? 'denied' : confirmStep ? 'awaiting_confirm' : 'done',
+      steps: plan.steps,
+      summary: denied
+        ? `Blocked: ${denied.verdict.reason}`
+        : confirmStep
+          ? `Awaiting confirmation: ${confirmStep.verdict.reason}`
+          : `Executed ${plan.steps.length} step${plan.steps.length === 1 ? '' : 's'} (${mode})`,
+    });
+    return res.status(201).json({ entry, plan });
+  });
+
+  app.post('/api/history/:id/confirm', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid history entry id' });
+    }
+    const allow = Boolean(req.body?.allow);
+    const updated = await store.updateHistory(id, {
+      status: allow ? 'done' : 'dismissed',
+      summary: allow ? 'Confirmed and executed by user' : 'Cancelled at confirmation prompt',
+    });
+    if (!updated) return res.status(404).json({ error: 'History entry not found' });
+    return res.json({ entry: updated });
+  });
+
+  app.delete('/api/history', async (_req, res) => {
+    await store.clearHistory();
+    res.json({ ok: true });
+  });
+
+  // Macros CRUD + Execution
+  app.get('/api/macros', (_req, res) => {
+    res.json({ macros: store.listMacros() });
+  });
+
+  app.post('/api/macros', async (req, res) => {
+    const { name, triggerPhrase, targetApp = 'explorer.exe', mode = 'background', lines } = req.body || {};
+    if (typeof name !== 'string' || !name.trim()) {
+      return res.status(400).json({ error: 'Macro name is required' });
+    }
+    const lineList = Array.isArray(lines)
+      ? lines.map(String).filter((l) => l.trim())
+      : typeof lines === 'string'
+        ? lines.split('\n').map((l) => l.trim()).filter(Boolean)
+        : [];
+    if (!lineList.length) {
+      return res.status(400).json({ error: 'At least one command line is required' });
+    }
+    const macro = await store.createMacro({
+      name,
+      triggerPhrase: typeof triggerPhrase === 'string' && triggerPhrase.trim() ? triggerPhrase : name,
+      targetApp: typeof targetApp === 'string' ? targetApp : 'explorer.exe',
+      mode: MODES.includes(mode as Mode) ? (mode as Mode) : 'background',
+      lines: lineList,
+    });
+    return res.status(201).json({ macro });
+  });
+
+  app.post('/api/macros/:id/run', async (req, res) => {
+    const macro = await store.incrementMacroRun(req.params.id);
+    if (!macro) return res.status(404).json({ error: 'Macro not found' });
+    const settings = store.getSettings();
+    const { items } = parseAll(macro.lines.join('\n'), { width: 1920, height: 1080 });
+    const steps = items.map((item) => ({
+      line: item.raw,
+      command: item,
+      verdict: evaluateCommand(item, {
+        mode: macro.mode,
+        confirmations: settings.confirmations,
+        platform: settings.defaultPlatform,
+      }),
+    }));
+    const denied = steps.find((s) => s.verdict.action === 'deny');
+    const confirmStep = steps.find((s) => s.verdict.action === 'confirm');
+    const entry = await store.addHistory({
+      text: `Macro: ${macro.name}`,
+      mode: macro.mode,
+      platform: settings.defaultPlatform,
+      source: 'macro',
+      matched: 'macro',
+      status: denied ? 'denied' : confirmStep ? 'awaiting_confirm' : 'done',
+      steps,
+      summary: denied
+        ? `Blocked: ${denied.verdict.reason}`
+        : confirmStep
+          ? `Awaiting confirmation: ${confirmStep.verdict.reason}`
+          : `Ran macro "${macro.name}" (${steps.length} steps)`,
+    });
+    return res.json({ macro, entry });
+  });
+
+  app.delete('/api/macros/:id', async (req, res) => {
+    const ok = await store.deleteMacro(req.params.id);
+    if (!ok) return res.status(404).json({ error: 'Macro not found' });
+    return res.json({ ok: true });
+  });
+
+  // Server-side provider env status (never exposes raw API keys)
+  app.get('/api/models', async (_req, res) => {
+    const tested = await loadTestedModels();
+    const providers = Object.entries(DEFAULT_KEY_ENVS).map(([vendor, envVars]) => ({
+      vendor,
+      configured: envVars.some((k) => Boolean(process.env[k])),
+      envVars,
+    }));
+    res.json({ providers, tested });
+  });
+
+  app.get('/api/benchmarks', async (_req, res) => {
+    const benchmarks = await loadBenchmarksSummary();
+    res.json({ benchmarks });
+  });
+
+  // Optional MCP Server JSON-RPC 2.0 endpoint
+  app.post('/api/mcp', async (req, res) => {
+    if (!verifyMcpAuth(req.headers.authorization)) {
+      return res.status(401).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Unauthorized bearer token' } });
+    }
+    const { status, payload } = await handleMcpRpc(req.body || {}, store);
+    return res.status(status).json(payload);
+  });
+
+  // Native Windows UIA / Desktop Capture / Audio hardware endpoints stubbed with 501 in web preview
+  app.use(['/api/capture', '/api/audio', '/api/ax'], (_req, res) => {
+    res.status(501).json({ error: 'Not implemented in web preview: requires Electron Windows desktop host' });
+  });
+
+  // Static docs available under /docs
+  app.use('/docs', express.static(path.join(__dirname, 'docs'), { extensions: ['html'] }));
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/v1/session' });
+  attachProtocolWebSocket(wss, store);
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.join(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.use((_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  server.listen(PORT, HOST, () => {
+    console.log(`DeskPilot server listening on http://${HOST}:${PORT} (WebSocket /v1/session, MCP /api/mcp)`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start DeskPilot server:', err);
+  process.exit(1);
+});

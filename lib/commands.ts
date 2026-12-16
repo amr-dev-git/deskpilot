@@ -1,7 +1,33 @@
-// Freefall line-command grammar, key normalization, and instant command matcher.
-// Ported from src/freefall/commands.py, src/freefall/instant.py, src/freefall/act/keys.py, and src/freefall/open_links.py.
+// DeskPilot line-command grammar, Windows-first key normalization, and instant command matcher.
 
-export const KEY_CODES = {
+export interface ParsedCommand {
+  kind: 'command';
+  verb: string;
+  args: Record<string, unknown>;
+  raw: string;
+  index: number;
+}
+
+export interface RejectedCommand {
+  kind: 'rejected';
+  raw: string;
+  reason: string;
+  index: number;
+}
+
+export type ParsedItem = ParsedCommand | RejectedCommand;
+
+export interface InstantIntent {
+  kind: 'open' | 'type' | 'scroll' | 'press' | 'click';
+  text?: string;
+  dy?: number;
+  keys?: string[];
+  button?: 'left' | 'right' | 'middle';
+  count?: number;
+  lines: string[];
+}
+
+export const KEY_CODES: Record<string, number> = {
   a: 0, s: 1, d: 2, f: 3, h: 4, g: 5, z: 6, x: 7, c: 8, v: 9, b: 11, q: 12,
   w: 13, e: 14, r: 15, y: 16, t: 17, o: 31, u: 32, i: 34, p: 35, l: 37, j: 38,
   k: 40, n: 45, m: 46,
@@ -17,7 +43,7 @@ export const KEY_CODES = {
   rightcmd: 54, rightshift: 60, rightoption: 61, rightcontrol: 62,
 };
 
-export const KEY_ALIASES = {
+export const KEY_ALIASES: Record<string, string> = {
   command: 'cmd', meta: 'cmd', super: 'cmd', win: 'cmd', '⌘': 'cmd',
   rightwin: 'rightcmd', rightalt: 'rightoption', rightctrl: 'rightcontrol',
   alt: 'option', opt: 'option', '⌥': 'option',
@@ -36,18 +62,18 @@ export const MODIFIERS = new Set([
   'rightcmd', 'rightshift', 'rightoption', 'rightcontrol',
 ]);
 
-export function normalizeKey(key) {
+export function normalizeKey(key: string): string | null {
   if (typeof key !== 'string') return null;
   const k = key.trim().toLowerCase();
   const mapped = KEY_ALIASES[k] ?? k;
   return Object.hasOwn(KEY_CODES, mapped) ? mapped : null;
 }
 
-export function parseCombo(combo) {
+export function parseCombo(combo: string): string[] | null {
   if (typeof combo !== 'string' || !combo.trim()) return null;
   const parts = combo.split('+').map((p) => normalizeKey(p));
-  if (parts.some((p) => p === null)) return null;
-  return parts;
+  if (parts.some((p): p is null => p === null)) return null;
+  return parts as string[];
 }
 
 export const DRAW_VERBS = new Set([
@@ -60,7 +86,7 @@ export const VERBS = new Set([
   'release', 'wait', 'inspect', 'say', 'done', 'task', 'note', 'point',
   'focus', 'open', 'ink', 'copy', ...ALL_DRAW_VERBS,
 ]);
-export const VERB_ALIASES = {
+export const VERB_ALIASES: Record<string, string> = {
   doubleclick: 'double', double_click: 'double', dblclick: 'double',
   rightclick: 'click', right_click: 'click',
   mouse_move: 'move', hover: 'move',
@@ -71,8 +97,6 @@ export const VERB_ALIASES = {
 
 export const ELEMENT_VERBS = new Set(['el_press', 'el_type', 'el_focus']);
 export const MUTATING = new Set(['click', 'double', 'drag', 'type', 'press', 'hold', 'scroll', 'open', 'copy', ...ELEMENT_VERBS]);
-export const POINTER = new Set(['move', 'click', 'double', 'drag', 'scroll', 'inspect']);
-export const RECT_VERBS = new Set(['inspect', 'highlight', 'copy', 'box', 'ellipse', 'erase']);
 export const SHOW_VERBS = new Set(['point_at', 'el_point', ...ALL_DRAW_VERBS]);
 export const GUIDE_VERBS = new Set(['say', 'done', 'note', 'task', 'wait', 'inspect', ...SHOW_VERBS]);
 export const STRING_VERBS = new Set(['type', 'say', 'done', 'note', 'point', 'open']);
@@ -84,11 +108,8 @@ export const MAX_POINT_CHARS = 200;
 export const MAX_OPEN_CHARS = 200;
 export const MAX_LABEL_CHARS = 120;
 export const MAX_ELEMENT_ID = 100_000;
-export const PIXELS = 'pixels';
-export const NORM1000 = 'norm1000';
-export const GRID = 1000;
 
-export function quote(text) {
+export function quote(text: string): string {
   const s = String(text)
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
@@ -97,16 +118,16 @@ export function quote(text) {
   return `"${s}"`;
 }
 
-function unquote(text) {
+function unquote(text: string): string {
   let s = text.trim();
   if (s.length >= 2 && s[0] === s[s.length - 1] && (s[0] === '"' || s[0] === "'")) {
     s = s.slice(1, -1);
-    const out = [];
+    const out: string[] = [];
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
       if (ch === '\\' && i + 1 < s.length) {
         const nxt = s[i + 1];
-        const map = { n: '\n', t: '\t', '"': '"', "'": "'", '\\': '\\' };
+        const map: Record<string, string> = { n: '\n', t: '\t', '"': '"', "'": "'", '\\': '\\' };
         out.push(map[nxt] ?? `\\${nxt}`);
         i++;
         continue;
@@ -118,7 +139,7 @@ function unquote(text) {
   return s;
 }
 
-function unterminatedQuote(text) {
+function unterminatedQuote(text: string): boolean {
   const s = text.trim();
   if (!s || (s[0] !== '"' && s[0] !== "'")) return false;
   for (let i = 1; i < s.length; i++) {
@@ -128,8 +149,8 @@ function unterminatedQuote(text) {
   return true;
 }
 
-const SMART_MAP = { '“': '"', '”': '"', '„': '"', '‘': "'", '’': "'" };
-function cleanLine(line) {
+const SMART_MAP: Record<string, string> = { '“': '"', '”': '"', '„': '"', '‘': "'", '’': "'" };
+function cleanLine(line: string): string {
   let s = line.replace(/[“”„‘’]/g, (c) => SMART_MAP[c] || c).trim();
   s = s.replace(/^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?/, '');
   s = s.replace(/`+$/, '').trim();
@@ -137,9 +158,9 @@ function cleanLine(line) {
   return s;
 }
 
-function nums(tokens, n) {
+function nums(tokens: string[], n: number): number[] | null {
   if (tokens.length < n) return null;
-  const out = [];
+  const out: number[] = [];
   for (let i = 0; i < n; i++) {
     if (!/^-?\d+(?:\.\d+)?$/.test(tokens[i])) return null;
     const val = Number(tokens[i]);
@@ -156,7 +177,7 @@ const COMMON_TLDS = new Set([
   'uk', 'de', 'fr', 'jp', 'ca', 'au', 'nl', 'se', 'ch', 'es', 'it', 'br', 'in', 'me', 'tv', 'gg', 'xyz',
 ]);
 
-export function instantLink(name) {
+export function instantLink(name: string): string | null {
   const host = name.split(/[/#?]/, 1)[0];
   const colon = host.indexOf(':');
   const domain = colon >= 0 ? host.slice(0, colon) : host;
@@ -173,7 +194,7 @@ export function instantLink(name) {
   return null;
 }
 
-export function linkError(name) {
+export function linkError(name: string): string | null {
   const s = name.trim();
   if (!SCHEME_RE.test(s)) return null;
   const scheme = s.slice(0, s.indexOf(':')).toLowerCase();
@@ -203,8 +224,12 @@ export function linkError(name) {
   return null;
 }
 
-export function parseLine(line, { width = null, height = null, index = 0, elements = null } = {}) {
-  let s = cleanLine(line);
+export function parseLine(
+  line: string,
+  opts: { width?: number | null; height?: number | null; index?: number; elements?: Record<string, Record<string, unknown>> | null } = {},
+): ParsedItem | null {
+  const { width = null, height = null, index = 0, elements = null } = opts;
+  const s = cleanLine(line);
   if (!s || s.startsWith('#') || s.startsWith('//')) return null;
   const m = s.match(/^([A-Za-z_]+)\b(.*)$/s);
   if (!m) return null;
@@ -214,8 +239,8 @@ export function parseLine(line, { width = null, height = null, index = 0, elemen
   let rest = m[2].trim();
   if (!VERBS.has(verb)) return null;
   const raw = s;
-  const bad = (reason) => ({ kind: 'rejected', raw, reason, index });
-  const inBounds = (x, y) => (width == null || height == null ? x >= 0 && y >= 0 : x >= 0 && x < width && y >= 0 && y < height);
+  const bad = (reason: string): RejectedCommand => ({ kind: 'rejected', raw, reason, index });
+  const inBounds = (x: number, y: number) => (width == null || height == null ? x >= 0 && y >= 0 : x >= 0 && x < width && y >= 0 && y < height);
 
   if (verb === 'ink') {
     const sub = rest.match(/^([A-Za-z_]+)\b(.*)$/s);
@@ -224,7 +249,7 @@ export function parseLine(line, { width = null, height = null, index = 0, elemen
       return /^[A-Z]/.test(verbWord) ? null : bad('ink needs a shape: box, circle, arrow, line, pen, clear...');
     }
     verb = sv;
-    rest = sub[2].trim();
+    rest = sub![2].trim();
   }
 
   if (verb === 'focus' || (['press', 'click', 'type', 'point'].includes(verb) && rest.startsWith('#'))) {
@@ -233,9 +258,9 @@ export function parseLine(line, { width = null, height = null, index = 0, elemen
     const n = Number(em[1]);
     let tail = em[2].trim();
     if (n < 1 || n > MAX_ELEMENT_ID) return bad(`no element #${n} in the table`);
-    let kind;
-    let text = null;
-    let label = null;
+    let kind: string;
+    let text: string | null = null;
+    let label: string | null = null;
     if (verb === 'point') {
       if (tail.startsWith(':')) tail = tail.slice(1).trim();
       label = tail ? unquote(tail) : '';
@@ -259,13 +284,14 @@ export function parseLine(line, { width = null, height = null, index = 0, elemen
       kind = 'el_type';
     }
     if (!elements) return bad('no element table this turn; use coordinates');
-    const el = elements[n] ?? elements[String(n)];
+    const el = elements[String(n)];
     if (!el || typeof el !== 'object') return bad(`no element #${n} in the table`);
     if (kind !== 'el_focus' && kind !== 'el_point' && el.enabled === false) return bad(`element #${n} is disabled`);
-    const args = { el: n, element: el };
+    const args: Record<string, unknown> = { el: n, element: el };
     let formatted = '';
     if (kind === 'el_point') {
-      args.label = label || (el.title || el.label || '').slice(0, MAX_LABEL_CHARS);
+      const fallback = String(el.title || el.label || '').slice(0, MAX_LABEL_CHARS);
+      args.label = label || fallback;
       formatted = `point #${n}${label ? ` ${quote(label)}` : ''}`;
     } else if (text === null) {
       formatted = `${kind === 'el_focus' ? 'focus' : 'press'} #${n}`;
@@ -281,7 +307,7 @@ export function parseLine(line, { width = null, height = null, index = 0, elemen
     const xy = pm ? nums([pm[1], pm[2]], 2) : null;
     if (!xy) return bad('point needs X Y: point X Y "label"');
     if (!inBounds(xy[0], xy[1])) return bad(`point ${xy[0]},${xy[1]} outside screenshot`);
-    let tail = pm[3].trim();
+    let tail = pm![3].trim();
     if (tail.startsWith(':')) tail = tail.slice(1).trim();
     const label = tail ? unquote(tail) : '';
     return { kind: 'command', verb: 'point_at', args: { x: xy[0], y: xy[1], label }, raw, index };
@@ -325,11 +351,11 @@ export function parseLine(line, { width = null, height = null, index = 0, elemen
     const xy = nums(tokens, 2);
     if (!xy) return tokens.length && /^-?\d/.test(tokens[0]) ? bad('click needs X Y') : null;
     if (!inBounds(xy[0], xy[1])) return bad(`point ${xy[0]},${xy[1]} outside screenshot`);
-    let button = verbRaw === 'rightclick' || verbRaw === 'right_click' ? 'right' : 'left';
+    let button: 'left' | 'right' | 'middle' = verbRaw === 'rightclick' || verbRaw === 'right_click' ? 'right' : 'left';
     let count = 1;
     for (const t of tokens.slice(2)) {
       const tl = t.toLowerCase();
-      if (['left', 'right', 'middle'].includes(tl)) button = tl;
+      if (tl === 'left' || tl === 'right' || tl === 'middle') button = tl;
       else if (/^x[1-3]$/.test(tl)) count = Number(tl.slice(1));
       else return bad(`unknown click option ${JSON.stringify(t)}`);
     }
@@ -411,16 +437,17 @@ export function parseLine(line, { width = null, height = null, index = 0, elemen
   return null;
 }
 
-export function parseAll(text, opts = {}) {
+export function parseAll(
+  text: string,
+  opts: { width?: number | null; height?: number | null; elements?: Record<string, Record<string, unknown>> | null } = {},
+): { items: ParsedItem[]; prose: string[] } {
   const lines = String(text || '').split('\n');
-  const parsed = [];
-  const prose = [];
-  let inFence = false;
+  const parsed: ParsedItem[] = [];
+  const prose: string[] = [];
   let count = 0;
   for (let line of lines) {
     const stripped = line.trim();
     if (stripped.startsWith('```')) {
-      inFence = !inFence;
       const rest = stripped.replace(/^`+/, '').trim();
       if (!rest || (/^[A-Za-z0-9_-]+$/.test(rest) && !VERBS.has(rest.toLowerCase()))) continue;
       line = rest;
@@ -436,11 +463,10 @@ export function parseAll(text, opts = {}) {
   return { items: parsed, prose };
 }
 
-// Instant command matcher (no model call needed)
 const TASKY_RE = /\b(and|then|in|into|on|onto|to|with|for|from|at|about|after|before|until|so|that|which|if)\b|[,;:!?]/i;
 const ARTICLE_RE = /^(a|an|the|my|some|this|that|new)\b/i;
 const OPEN_NAME_RE = /^[\w .'&+~/-]+$/;
-const POLITE_RE = /^(?:please\s+|hey\s+freefall[,\s]+|freefall[,\s]+|can you\s+|could you\s+)+/i;
+const POLITE_RE = /^(?:please\s+|hey\s+deskpilot[,\s]+|deskpilot[,\s]+|hey\s+freefall[,\s]+|can you\s+|could you\s+)+/i;
 const PLEASE_SUFFIX_RE = /\splease[.!]*$/i;
 const SCROLL_RE = /^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$/i;
 const TAB_RE = /^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$/i;
@@ -448,15 +474,19 @@ const ZOOM_RE = /^zoom\s+(in|out)$/i;
 const CLICK_RE = /^(?:(double|right)[\s-]+)?click(?:\s+(?:here|there|it|that))?$/i;
 const NOTCH_PX = 120;
 
-export function matchInstant(text, { platform = 'macos', width = 1440, height = 900, pointer = null } = {}) {
+export function matchInstant(
+  text: string,
+  opts: { platform?: 'windows' | 'macos' | 'linux'; width?: number; height?: number; pointer?: { x: number; y: number } | null } = {},
+): InstantIntent | null {
+  const { platform = 'windows', width = 1920, height = 1080, pointer = null } = opts;
   if (typeof text !== 'string' || text.trim().includes('\n') || text.length > MAX_TYPE_CHARS + 16) return null;
-  let req = text.trim().replace(POLITE_RE, '').replace(PLEASE_SUFFIX_RE, '').replace(/,$/, '').trim();
+  const req = text.trim().replace(POLITE_RE, '').replace(PLEASE_SUFFIX_RE, '').replace(/,$/, '').trim();
   if (!req) return null;
 
   const openMatch = req.match(/^open\s+(.+)$/i);
   if (openMatch) {
     const rest = openMatch[1].trim();
-    const quoted = (rest.length >= 2 && (rest[0] === '"' || rest[0] === "'") && rest[rest.length - 1] === rest[0]) ? rest.slice(1, -1) : null;
+    const quoted = rest.length >= 2 && (rest[0] === '"' || rest[0] === "'") && rest[rest.length - 1] === rest[0] ? rest.slice(1, -1) : null;
     if (quoted !== null || !/\s/.test(rest)) {
       let link = instantLink(quoted ?? rest);
       if (quoted === null && rest.endsWith('.') && !/[#?/]/.test(rest) && (!link || !link.startsWith('https://'))) {
@@ -478,7 +508,7 @@ export function matchInstant(text, { platform = 'macos', width = 1440, height = 
   const y = pointer?.y ?? Math.floor(height / 2);
 
   if (verb === 'type' && rest) {
-    const q = (rest.length >= 2 && (rest[0] === '"' || rest[0] === "'") && rest[rest.length - 1] === rest[0]) ? rest.slice(1, -1) : null;
+    const q = rest.length >= 2 && (rest[0] === '"' || rest[0] === "'") && rest[rest.length - 1] === rest[0] ? rest.slice(1, -1) : null;
     const body = q !== null ? q : rest;
     if (q === null && (ARTICLE_RE.test(body) || TASKY_RE.test(body))) return null;
     if (!body || body.length > MAX_TYPE_CHARS || body.includes('\n')) return null;
