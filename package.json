@@ -1,0 +1,20 @@
+{
+  "name": "freefall",
+  "version": "0.2.0",
+  "description": "Open-source, model-agnostic computer-use agent brain and documentation site",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node --check lib/commands.js && node --check lib/safety.js && node --check lib/session.js",
+    "lint": "node --check server.js && node --check lib/commands.js && node --check lib/safety.js && node --check lib/session.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "ws": "^8.23.3"
+  }
+}
