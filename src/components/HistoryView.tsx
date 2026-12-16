@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Search, Trash2, Check, X } from 'lucide-react';
-import type { ActionHistoryEntry } from '../types';
+import { Search, Trash2, Check, X, RotateCcw } from 'lucide-react';
+import type { ActionHistoryEntry, Mode, Platform } from '../types';
 
 interface HistoryViewProps {
   history: ActionHistoryEntry[];
   onConfirmHistory: (id: number, allow: boolean) => Promise<void>;
   onClearHistory: () => Promise<void>;
+  onRerun: (text: string, mode: Mode, platform: Platform) => Promise<void>;
 }
 
 const STATUS_LABELS: Record<ActionHistoryEntry['status'], { label: string; cls: string }> = {
@@ -20,6 +21,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   history,
   onConfirmHistory,
   onClearHistory,
+  onRerun,
 }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -153,7 +155,17 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                       )}
                     </td>
                     <td className="px-4 py-3 align-top text-right font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
-                      {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                      <div>
+                        {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void onRerun(item.text, item.mode, item.platform)}
+                        className="mt-1.5 inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 font-sans text-[11px] font-medium text-slate-700 hover:border-[#FF5A36]/60 hover:text-[#FF5A36] dark:border-slate-700 dark:text-slate-300"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Re-run
+                      </button>
                     </td>
                   </tr>
                 );

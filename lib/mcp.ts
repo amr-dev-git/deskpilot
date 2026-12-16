@@ -1,5 +1,5 @@
 // DeskPilot optional MCP (Model Context Protocol) JSON-RPC 2.0 server dispatcher.
-// Mirrors tools from freefall mcp: run_task, act, macros, history, set_mode, safety_check.
+// Tools: run_task, act, macros, history, set_mode, safety_check.
 
 import crypto from 'node:crypto';
 import { parseAll } from './commands.js';

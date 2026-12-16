@@ -18,3 +18,71 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* DeskPilot atmospheric sky-to-peach desktop stage backdrop */
+.deskpilot-sky-stage {
+  background: linear-gradient(165deg, #aec2e8 0%, #c8d3eb 38%, #ebd2c5 72%, #f4be9f 100%);
+}
+
+.dark .deskpilot-sky-stage {
+  background: radial-gradient(circle at 22% 18%, rgba(255, 90, 54, 0.12), transparent 45%),
+    linear-gradient(165deg, #0d111a 0%, #141926 52%, #1b171d 100%);
+}
+
+@keyframes dp-ring-expand {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+@keyframes dp-shimmer {
+  0% {
+    transform: translateX(-120%) rotate(25deg);
+    opacity: 0;
+  }
+  45% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateX(140%) rotate(25deg);
+    opacity: 0;
+  }
+}
+
+@keyframes dp-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-3px); }
+  85% { transform: translateX(2px); }
+}
+
+.animate-dp-ring {
+  animation: dp-ring-expand 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-dp-ring-delayed {
+  animation: dp-ring-expand 1.6s cubic-bezier(0.16, 1, 0.3, 1) 0.55s infinite;
+}
+
+.animate-dp-shimmer {
+  animation: dp-shimmer 1.4s ease-in-out infinite;
+}
+
+.animate-dp-shake {
+  animation: dp-shake 0.42s ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dp-ring,
+  .animate-dp-ring-delayed,
+  .animate-dp-shimmer,
+  .animate-dp-shake {
+    animation: none;
+  }
+}

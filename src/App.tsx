@@ -1,21 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Terminal,
-  Bookmark,
-  History,
-  ShieldCheck,
-  Cpu,
-  Sun,
-  Moon,
-  BookOpen,
-} from 'lucide-react';
+import { Sun, Moon, BookOpen, SlidersHorizontal } from 'lucide-react';
 import { ConsoleView } from './components/ConsoleView';
 import { MacrosView } from './components/MacrosView';
 import { HistoryView } from './components/HistoryView';
 import { SafetyMcpView } from './components/SafetyMcpView';
 import { ProvidersView } from './components/ProvidersView';
+import { DeskPilotLogoMark } from './components/DeskPilotBuddy';
+import { OnboardingModal } from './components/OnboardingModal';
 import type {
   ActionHistoryEntry,
+  AppNoteEntry,
   BenchmarkSummary,
   DeskPilotSettings,
   MacroEntry,
@@ -27,20 +21,22 @@ import type {
   StorageInfo,
 } from './types';
 
-const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'console', label: 'Co-Pilot Console', icon: Terminal },
-  { id: 'macros', label: 'Macros', icon: Bookmark },
-  { id: 'history', label: 'Action History', icon: History },
-  { id: 'safety-mcp', label: 'Safety & MCP', icon: ShieldCheck },
-  { id: 'providers', label: 'Providers', icon: Cpu },
+const NAV_ITEMS: { id: NavTab; label: string }[] = [
+  { id: 'console', label: 'Co-Pilot' },
+  { id: 'macros', label: 'Macros' },
+  { id: 'history', label: 'History' },
+  { id: 'safety-mcp', label: 'Safety & MCP' },
+  { id: 'providers', label: 'Models' },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('console');
   const [dark, setDark] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState<ActionHistoryEntry[]>([]);
   const [macros, setMacros] = useState<MacroEntry[]>([]);
+  const [notes, setNotes] = useState<AppNoteEntry[]>([]);
   const [settings, setSettings] = useState<DeskPilotSettings>({
     defaultMode: 'background',
     defaultPlatform: 'windows',
@@ -71,6 +67,7 @@ export default function App() {
         const s = await stateRes.json();
         setHistory(s.history || []);
         setMacros(s.macros || []);
+        setNotes(s.notes || []);
         if (s.settings) setSettings(s.settings);
         if (s.storage) setStorage(s.storage);
         setMcpTools(s.mcpTools || []);
@@ -108,7 +105,11 @@ export default function App() {
       ws.send(
         JSON.stringify({
           type: 'session.create',
-          data: { mode: settings.defaultMode, platform: settings.defaultPlatform, confirmations: settings.confirmations },
+          data: {
+            mode: settings.defaultMode,
+            platform: settings.defaultPlatform,
+            confirmations: settings.confirmations,
+          },
         }),
       );
     };
@@ -215,74 +216,77 @@ export default function App() {
     }
   }
 
-  const activeLabel = NAV_ITEMS.find((n) => n.id === activeTab)?.label || 'Co-Pilot Console';
+  async function handleCreateNote(appName: string, note: string) {
+    const res = await fetch('/api/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appName, note }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.note) setNotes((prev) => [data.note, ...prev]);
+    }
+  }
+
+  async function handleDeleteNote(id: string) {
+    const res = await fetch(`/api/notes/${id}`, { method: 'DELETE' });
+    if (res.ok) setNotes((prev) => prev.filter((n) => n.id !== id));
+  }
+
+  async function handleRerunHistory(text: string, mode: Mode, platform: Platform) {
+    setActiveTab('console');
+    await handleRunTask(text, mode, platform);
+  }
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <aside className="hidden md:flex md:w-64 md:flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex h-14 items-center px-5 border-b border-slate-200 dark:border-slate-800">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-            DeskPilot
-          </span>
-        </div>
+    <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-slate-900 dark:bg-[#0B0E14] dark:text-slate-100">
+      {/* Three-Zone Top Bar */}
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/90">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6">
+          {/* Zone 1: Brand mark */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('console')}
+            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+          >
+            <DeskPilotLogoMark size={24} />
+            <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              DeskPilot
+            </span>
+          </button>
 
-        <nav className="flex-1 space-y-1 p-3" aria-label="Primary">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="border-t border-slate-200 p-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-          <div className="font-medium text-slate-700 dark:text-slate-300">Local Encrypted Vault</div>
-          <div className="mt-0.5 font-mono">{storage.cipher.toUpperCase()} · {history.length} actions</div>
-        </div>
-      </aside>
-
-      <div className="flex flex-1 flex-col min-w-0">
-        <header className="flex h-14 items-center justify-between gap-8 border-b border-slate-200 bg-white px-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">
-            <span className="md:hidden font-display font-bold text-slate-900 dark:text-slate-100">DeskPilot</span>
-            <span className="md:hidden" aria-hidden="true">/</span>
-            <span className="hidden md:inline text-slate-900 dark:text-slate-100">DeskPilot</span>
-            <span className="hidden md:inline" aria-hidden="true">/</span>
-            <span>{activeLabel}</span>
-          </div>
-
-          <nav className="flex md:hidden items-center gap-3 overflow-x-auto text-xs font-medium">
-            {NAV_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`whitespace-nowrap shrink-0 ${
-                  activeTab === item.id ? 'text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+          {/* Zone 2: Clean single-line text nav links */}
+          <nav className="flex items-center gap-5 overflow-x-auto text-sm font-medium" aria-label="Primary">
+            {NAV_ITEMS.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`relative py-1 transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'text-slate-950 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {item.label}
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-[#FF5A36]"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Primary action + theme & docs */}
+          <div className="flex items-center gap-2.5 shrink-0">
             <a
               href="/docs/"
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 whitespace-nowrap shrink-0"
+              className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 whitespace-nowrap"
             >
               <BookOpen className="h-3.5 w-3.5" />
               Docs
@@ -291,60 +295,93 @@ export default function App() {
               type="button"
               onClick={() => setDark((d) => !d)}
               aria-label="Toggle color theme"
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-              {dark ? 'Light' : 'Dark'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnboardingOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5A36] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#E74A27] whitespace-nowrap shrink-0"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Setup
             </button>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <main className="flex-1 p-6 lg:p-8">
-          <div className="mx-auto max-w-6xl">
-            {loading ? (
-              <div className="space-y-4 animate-pulse">
-                <div className="h-8 w-64 rounded bg-slate-200 dark:bg-slate-800" />
-                <div className="h-36 rounded-lg bg-slate-200 dark:bg-slate-800" />
-                <div className="h-48 rounded-lg bg-slate-200 dark:bg-slate-800" />
-              </div>
-            ) : activeTab === 'console' ? (
-              <ConsoleView
-                settings={settings}
-                recentHistory={history}
-                wsConnected={wsConnected}
-                onRunTask={handleRunTask}
-                onConfirmHistory={handleConfirmHistory}
-                onUpdateSettings={handleUpdateSettings}
-              />
-            ) : activeTab === 'macros' ? (
-              <MacrosView
-                macros={macros}
-                onCreateMacro={handleCreateMacro}
-                onRunMacro={handleRunMacro}
-                onDeleteMacro={handleDeleteMacro}
-              />
-            ) : activeTab === 'history' ? (
-              <HistoryView
-                history={history}
-                onConfirmHistory={handleConfirmHistory}
-                onClearHistory={handleClearHistory}
-              />
-            ) : activeTab === 'safety-mcp' ? (
-              <SafetyMcpView
-                settings={settings}
-                mcpTools={mcpTools}
-                onUpdateSettings={handleUpdateSettings}
-              />
-            ) : (
-              <ProvidersView
-                providers={providers}
-                storage={storage}
-                benchmarks={benchmarks}
-              />
-            )}
-          </div>
-        </main>
-      </div>
+      <main className="flex-1 px-4 py-6 sm:px-6 lg:py-8">
+        <div className="mx-auto max-w-7xl">
+          {loading ? (
+            <div className="space-y-4 animate-pulse">
+              <div className="h-8 w-64 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="h-96 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+            </div>
+          ) : activeTab === 'console' ? (
+            <ConsoleView
+              settings={settings}
+              recentHistory={history}
+              wsConnected={wsConnected}
+              onRunTask={handleRunTask}
+              onConfirmHistory={handleConfirmHistory}
+              onUpdateSettings={handleUpdateSettings}
+              onOpenOnboarding={() => setOnboardingOpen(true)}
+            />
+          ) : activeTab === 'macros' ? (
+            <MacrosView
+              macros={macros}
+              onCreateMacro={handleCreateMacro}
+              onRunMacro={handleRunMacro}
+              onDeleteMacro={handleDeleteMacro}
+            />
+          ) : activeTab === 'history' ? (
+            <HistoryView
+              history={history}
+              onConfirmHistory={handleConfirmHistory}
+              onClearHistory={handleClearHistory}
+              onRerun={handleRerunHistory}
+            />
+          ) : activeTab === 'safety-mcp' ? (
+            <SafetyMcpView
+              settings={settings}
+              mcpTools={mcpTools}
+              onUpdateSettings={handleUpdateSettings}
+            />
+          ) : (
+            <ProvidersView
+              settings={settings}
+              providers={providers}
+              storage={storage}
+              benchmarks={benchmarks}
+              notes={notes}
+              onUpdateSettings={handleUpdateSettings}
+              onCreateNote={handleCreateNote}
+              onDeleteNote={handleDeleteNote}
+            />
+          )}
+        </div>
+      </main>
+
+      <footer className="border-t border-slate-200/80 bg-white/70 px-6 py-3 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+          <span>
+            DeskPilot · Open-source voice & vision AI co-pilot for Windows desktop control
+          </span>
+          <span className="font-mono tabular-nums">
+            {storage.cipher.toUpperCase()} vault · {macros.length} macros · {history.length} actions
+          </span>
+        </div>
+      </footer>
+
+      <OnboardingModal
+        open={onboardingOpen}
+        onClose={() => setOnboardingOpen(false)}
+        settings={settings}
+        providers={providers}
+        storage={storage}
+        onUpdateSettings={handleUpdateSettings}
+      />
     </div>
   );
 }

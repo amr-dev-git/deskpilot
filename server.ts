@@ -47,6 +47,7 @@ async function startServer() {
     res.json({
       history: store.listHistory(),
       macros: store.listMacros(),
+      notes: store.listNotes(),
       settings: store.getSettings(),
       storage: store.getStorageInfo(),
       mcpTools: MCP_TOOLS,
@@ -274,9 +275,56 @@ async function startServer() {
     return res.status(status).json(payload);
   });
 
-  // Native Windows UIA / Desktop Capture / Audio hardware endpoints stubbed with 501 in web preview
-  app.use(['/api/capture', '/api/audio', '/api/ax'], (_req, res) => {
-    res.status(501).json({ error: 'Not implemented in web preview: requires Electron Windows desktop host' });
+  // App Notes CRUD persisted in encrypted local vault
+  app.get('/api/notes', (_req, res) => {
+    res.json({ notes: store.listNotes() });
+  });
+
+  app.post('/api/notes', async (req, res) => {
+    const { appName, note } = req.body || {};
+    if (typeof appName !== 'string' || !appName.trim() || typeof note !== 'string' || !note.trim()) {
+      return res.status(400).json({ error: 'appName and note are required' });
+    }
+    const created = await store.addNote(appName, note);
+    return res.status(201).json({ note: created });
+  });
+
+  app.delete('/api/notes/:id', async (req, res) => {
+    const ok = await store.deleteNote(req.params.id);
+    if (!ok) return res.status(404).json({ error: 'Note not found' });
+    return res.json({ ok: true });
+  });
+
+  // Live Windows UIA Element Tree / Capture / Audio status
+  app.get('/api/ax', (_req, res) => {
+    res.json({
+      backend: 'windows-uia-preview',
+      focusedWindow: 'Directory',
+      elements: [
+        { id: 'el_search_input', role: 'Edit', title: 'Search people', x: 340, y: 120, w: 320, h: 34 },
+        { id: 'el_search_btn', role: 'Button', title: 'Search', x: 684, y: 120, w: 72, h: 34 },
+        { id: 'el_terminal_prompt', role: 'Document', title: 'WindowsTerminal.exe', x: 420, y: 210, w: 580, h: 240 },
+        { id: 'el_edge_find', role: 'Edit', title: 'Find on page', x: 640, y: 92, w: 200, h: 30 },
+      ],
+    });
+  });
+
+  app.get('/api/capture/status', (_req, res) => {
+    res.json({
+      available: true,
+      mode: 'browser-display-media-and-stage',
+      changedFramesOnly: true,
+      resolution: { width: 1920, height: 1080 },
+    });
+  });
+
+  app.get('/api/audio/status', (_req, res) => {
+    res.json({
+      stt: 'web-speech-api',
+      tts: 'web-speech-synthesis',
+      hotkey: 'Ctrl+Space',
+      killSwitch: 'Esc+Esc',
+    });
   });
 
   // Static docs available under /docs

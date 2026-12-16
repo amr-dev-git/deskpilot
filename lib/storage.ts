@@ -42,6 +42,13 @@ export interface MacroEntry {
   updatedAt: number;
 }
 
+export interface AppNoteEntry {
+  id: string;
+  appName: string;
+  note: string;
+  updatedAt: number;
+}
+
 export interface DeskPilotSettings {
   defaultMode: Mode;
   defaultPlatform: Platform;
@@ -54,6 +61,7 @@ interface EncryptedStorePayload {
   nextHistoryId: number;
   history: ActionHistoryEntry[];
   macros: MacroEntry[];
+  notes: AppNoteEntry[];
   settings: DeskPilotSettings;
 }
 
@@ -173,11 +181,30 @@ function defaultHistory(): ActionHistoryEntry[] {
   ];
 }
 
+function defaultNotes(): AppNoteEntry[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'note_directory',
+      appName: 'Directory',
+      note: 'Search people box is top-center; Search button confirms filter.',
+      updatedAt: now - 3_600_000,
+    },
+    {
+      id: 'note_terminal',
+      appName: 'WindowsTerminal.exe',
+      note: 'PowerShell profile active. Verify node -v before running build scripts.',
+      updatedAt: now - 7_200_000,
+    },
+  ];
+}
+
 function initialPayload(): EncryptedStorePayload {
   return {
     nextHistoryId: 3,
     history: defaultHistory(),
     macros: defaultMacros(),
+    notes: defaultNotes(),
     settings: {
       defaultMode: 'background',
       defaultPlatform: 'windows',
@@ -206,6 +233,7 @@ export class EncryptedLocalStore {
         const decrypted = Buffer.concat([decipher.update(Buffer.from(env.data, 'base64')), decipher.final()]);
         const parsed = JSON.parse(decrypted.toString('utf8')) as EncryptedStorePayload;
         if (parsed && Array.isArray(parsed.history) && Array.isArray(parsed.macros) && parsed.settings) {
+          if (!Array.isArray(parsed.notes)) parsed.notes = defaultNotes();
           this.payload = parsed;
           return;
         }
@@ -353,5 +381,31 @@ export class EncryptedLocalStore {
     this.payload.settings = { ...this.payload.settings, ...patch };
     await this.persist();
     return this.getSettings();
+  }
+
+  listNotes(): AppNoteEntry[] {
+    return [...(this.payload.notes || [])].sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async addNote(appName: string, note: string): Promise<AppNoteEntry> {
+    await this.init();
+    const created: AppNoteEntry = {
+      id: `note_${crypto.randomUUID().slice(0, 8)}`,
+      appName: appName.trim(),
+      note: note.trim(),
+      updatedAt: Date.now(),
+    };
+    this.payload.notes = [created, ...(this.payload.notes || [])];
+    await this.persist();
+    return created;
+  }
+
+  async deleteNote(id: string): Promise<boolean> {
+    await this.init();
+    const before = (this.payload.notes || []).length;
+    this.payload.notes = (this.payload.notes || []).filter((n) => n.id !== id);
+    if (this.payload.notes.length === before) return false;
+    await this.persist();
+    return true;
   }
 }

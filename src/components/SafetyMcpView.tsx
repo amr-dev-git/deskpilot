@@ -115,6 +115,26 @@ export const SafetyMcpView: React.FC<SafetyMcpViewProps> = ({
             </div>
           </div>
 
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: 'Mixed Windows suite', mode: 'drive' as Mode, lines: 'scroll 960 540 0 360\npress win+r\npress alt+f4\ntype "powershell -enc SQBFAFgA"' },
+              { label: 'Safe navigation', mode: 'background' as Mode, lines: 'click 340 120 left\ntype "Jev"\npress return' },
+              { label: 'Guide refusal', mode: 'guide' as Mode, lines: 'point 340 120\nclick 340 120 left' },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setTestMode(preset.mode);
+                  setLines(preset.lines);
+                }}
+                className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-[#FF5A36]/60 hover:text-slate-900 dark:border-slate-700 dark:text-slate-300"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
           <form onSubmit={runSafetyCheck} className="space-y-3">
             <textarea
               rows={5}
@@ -125,7 +145,7 @@ export const SafetyMcpView: React.FC<SafetyMcpViewProps> = ({
             <button
               type="submit"
               disabled={checking}
-              className="rounded-md bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              className="rounded-md bg-[#FF5A36] px-4 py-2 text-xs font-medium text-white hover:bg-[#E74A27] disabled:opacity-50"
             >
               {checking ? 'Evaluating...' : 'Evaluate Lines'}
             </button>

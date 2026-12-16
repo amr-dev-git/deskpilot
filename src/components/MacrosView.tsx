@@ -29,6 +29,7 @@ export const MacrosView: React.FC<MacrosViewProps> = ({
   const [mode, setMode] = useState<Mode>('background');
   const [linesText, setLinesText] = useState('open "Notepad"\nwait 300\ntype "Hello from DeskPilot"');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [lastRunNotice, setLastRunNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -77,7 +78,7 @@ export const MacrosView: React.FC<MacrosViewProps> = ({
         <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 rounded-md bg-[#FF5A36] px-4 py-2 text-sm font-medium text-white hover:bg-[#E74A27] whitespace-nowrap shrink-0"
         >
           <Plus className="h-4 w-4" />
           {showForm ? 'Close Form' : 'New Macro'}
@@ -171,7 +172,7 @@ export const MacrosView: React.FC<MacrosViewProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="rounded-md bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              className="rounded-md bg-[#FF5A36] px-4 py-2 text-xs font-medium text-white hover:bg-[#E74A27] disabled:opacity-50"
             >
               {saving ? 'Saving...' : 'Save Macro'}
             </button>
@@ -194,6 +195,12 @@ export const MacrosView: React.FC<MacrosViewProps> = ({
           {filtered.length} {filtered.length === 1 ? 'macro' : 'macros'}
         </span>
       </div>
+
+      {lastRunNotice && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+          {lastRunNotice}
+        </div>
+      )}
 
       {filtered.length === 0 ? (
         <div className="rounded-lg border border-slate-200 bg-white py-12 text-center dark:border-slate-800 dark:bg-slate-900">
@@ -231,6 +238,7 @@ export const MacrosView: React.FC<MacrosViewProps> = ({
                     setBusyId(macro.id);
                     try {
                       await onRunMacro(macro.id);
+                      setLastRunNotice(`Executed "${macro.name}" and logged steps to Action History.`);
                     } finally {
                       setBusyId(null);
                     }

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "freefall",
+      "name": "deskpilot",
       "dependencies": {
         "@tailwindcss/vite": "^4.3.5",
         "@types/express": "^5.0.6",

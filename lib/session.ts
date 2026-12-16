@@ -84,11 +84,69 @@ export function runDeskPilotText(
     return { matched: 'instant', intent: instant.kind, steps };
   }
 
-  const demoLines = [
-    `say ${JSON.stringify(`DeskPilot planned Windows action for: ${text}`)}`,
-    `click ${Math.floor(width / 2)} ${Math.floor(height / 2)} left`,
-    `done ${JSON.stringify(`Completed (${mode}) for "${text}"`)}`,
-  ];
+  const trimmed = text.trim();
+  const findMatch = trimmed.match(/^(?:find|search(?:\s+for)?|look\s+up)\s+(.+?)(?:\s+in\s+(?:directory|people|contacts))?$/i);
+  if (findMatch) {
+    const query = findMatch[1].replace(/^["']|["']$/g, '').trim();
+    const lines = [
+      `click 340 120 left`,
+      `type ${JSON.stringify(query)}`,
+      `press return`,
+      `done ${JSON.stringify(`Searched Directory for "${query}"`)}`,
+    ];
+    const { items } = parseAll(lines.join('\n'), { width, height });
+    const steps: ExecutedStep[] = items.map((item) => ({
+      line: item.raw,
+      command: item,
+      verdict: evaluateCommand(item, { mode, confirmations, platform }),
+    }));
+    return { matched: 'demo', intent: 'directory_search', steps };
+  }
+
+  if (/\b(?:draw|highlight|box|annotate)\b/i.test(trimmed)) {
+    const lines = [
+      `ink box 260 95 420 52`,
+      `ink arrow 520 240 460 148`,
+      `done ${JSON.stringify(`Highlighted target region for "${trimmed}"`)}`,
+    ];
+    const { items } = parseAll(lines.join('\n'), { width, height });
+    const steps: ExecutedStep[] = items.map((item) => ({
+      line: item.raw,
+      command: item,
+      verdict: evaluateCommand(item, { mode, confirmations, platform }),
+    }));
+    return { matched: 'demo', intent: 'draw', steps };
+  }
+
+  if (/\bguide\b/i.test(trimmed)) {
+    const lines = [
+      `point 340 120`,
+      `say ${JSON.stringify('Click the Directory Search box at top left')}`,
+      `done ${JSON.stringify('Highlighted target in Guide mode')}`,
+    ];
+    const { items } = parseAll(lines.join('\n'), { width, height });
+    const steps: ExecutedStep[] = items.map((item) => ({
+      line: item.raw,
+      command: item,
+      verdict: evaluateCommand(item, { mode, confirmations, platform }),
+    }));
+    return { matched: 'demo', intent: 'guide', steps };
+  }
+
+  const sendOrDeleteMatch = trimmed.match(/\b(send|delete|remove|submit|pay|buy|close)\b/i);
+  const demoLines = sendOrDeleteMatch
+    ? [
+        `click ${Math.floor(width / 2)} ${Math.floor(height / 2)} left`,
+        `type ${JSON.stringify(trimmed)}`,
+        `press cmd+return`,
+        `done ${JSON.stringify(`Completed "${trimmed}"`)}`,
+      ]
+    : [
+        `say ${JSON.stringify(`DeskPilot planned Windows action for: ${trimmed}`)}`,
+        `click ${Math.floor(width / 2)} ${Math.floor(height / 2)} left`,
+        `done ${JSON.stringify(`Completed (${mode}) for "${trimmed}"`)}`,
+      ];
+
   const { items } = parseAll(demoLines.join('\n'), { width, height });
   const steps: ExecutedStep[] = items.map((item) => ({
     line: item.raw,
@@ -137,15 +195,32 @@ export function attachProtocolWebSocket(wss: WebSocketServer, store: EncryptedLo
             mode: currentMode,
             modes: MODES,
             platform,
-            capabilities: ['ax.query', 'draw', 'macros', 'mcp'],
-            provider: defaults.activeProvider,
+            capabilities: ['ax.query', 'draw', 'macros', 'mcp', 'notes'],
+            provider: store.getSettings().activeProvider,
             decider: 'local',
           });
+          break;
+        }
+        case 'session.mode': {
+          const reqMode = String(data.mode || '');
+          if (MODES.includes(reqMode as Mode)) {
+            currentMode = reqMode as Mode;
+          }
+          if (typeof data.confirmations === 'boolean') confirmations = data.confirmations;
+          if (['windows', 'macos', 'linux'].includes(String(data.platform))) {
+            platform = data.platform as Platform;
+          }
+          send('session.updated', { mode: currentMode, confirmations, platform });
           break;
         }
         case 'input.text.append': {
           const text = String(data.text || '').trim();
           if (!text) break;
+          const reqMode = String(data.mode || '');
+          if (MODES.includes(reqMode as Mode)) currentMode = reqMode as Mode;
+          if (['windows', 'macos', 'linux'].includes(String(data.platform))) {
+            platform = data.platform as Platform;
+          }
           const result = runDeskPilotText(text, { mode: currentMode, confirmations, platform });
           const needsConfirm = result.steps.find((s) => s.verdict.action === 'confirm');
           const denied = result.steps.find((s) => s.verdict.action === 'deny');

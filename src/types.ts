@@ -16,6 +16,7 @@ export interface ExecutedStep {
   command: {
     kind: string;
     verb?: string;
+    args?: Record<string, unknown>;
     raw: string;
     reason?: string;
   };
@@ -45,6 +46,13 @@ export interface MacroEntry {
   lines: string[];
   runCount: number;
   createdAt: number;
+  updatedAt: number;
+}
+
+export interface AppNoteEntry {
+  id: string;
+  appName: string;
+  note: string;
   updatedAt: number;
 }
 

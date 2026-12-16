@@ -15,5 +15,6 @@ build/
 dist/
 node_modules/
 data/
+public/assets/aistudio/
 .pytest_cache/
 *.sqlite
