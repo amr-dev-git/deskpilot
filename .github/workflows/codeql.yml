@@ -59,6 +59,9 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v7
 
+    - name: AgentShield Security Scan
+      uses: affaan-m/agentshield@v1.6.0
+
     # Add any setup steps before running the `github/codeql-action/init` action.
     # This includes steps like installing compilers or runtimes (`actions/setup-node`
     # or others). This is typically only required for manual builds.
@@ -95,7 +98,3 @@ jobs:
         echo '  make release'
         exit 1
 
-    - - name: AgentShield Security Scan
-  uses: affaan-m/agentshield@v1.6.0
-      
-        category: "/language:${{matrix.language}}"
