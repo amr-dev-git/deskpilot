@@ -10,14 +10,17 @@ interface DeskPilotBuddyProps {
 }
 
 const PALETTE: Record<BuddyState, { top: string; bottom: string; glow: string }> = {
-  idle: { top: '#FF704D', bottom: '#F24726', glow: 'rgba(255, 92, 53, 0.32)' },
-  listening: { top: '#FF704D', bottom: '#F24726', glow: 'rgba(255, 92, 53, 0.44)' },
-  thinking: { top: '#FF7856', bottom: '#F04927', glow: 'rgba(255, 110, 74, 0.42)' },
-  working: { top: '#FF704D', bottom: '#EE4423', glow: 'rgba(255, 92, 53, 0.48)' },
+  idle: { top: '#FF734F', bottom: '#F04523', glow: 'rgba(255, 92, 53, 0.34)' },
+  listening: { top: '#FF734F', bottom: '#F04523', glow: 'rgba(255, 92, 53, 0.46)' },
+  thinking: { top: '#FF7C5A', bottom: '#F04927', glow: 'rgba(255, 110, 74, 0.44)' },
+  working: { top: '#FF734F', bottom: '#EC4221', glow: 'rgba(255, 92, 53, 0.50)' },
   paused: { top: '#FBBF24', bottom: '#D97706', glow: 'rgba(245, 158, 11, 0.45)' },
   error: { top: '#FB7185', bottom: '#E11D48', glow: 'rgba(225, 29, 72, 0.45)' },
-  done: { top: '#FF704D', bottom: '#F24726', glow: 'rgba(255, 92, 53, 0.38)' },
+  done: { top: '#FF734F', bottom: '#F04523', glow: 'rgba(255, 92, 53, 0.40)' },
 };
+
+const DELTA_OUTER_PATH = 'M13 10.5 L54.5 32 L13 53.5 L23.5 32 Z';
+const DELTA_INNER_DART = 'M25.5 22 L42 32 L25.5 42 L30 32 Z';
 
 export const DeskPilotBuddy: React.FC<DeskPilotBuddyProps> = ({
   state = 'idle',
@@ -27,6 +30,7 @@ export const DeskPilotBuddy: React.FC<DeskPilotBuddyProps> = ({
 }) => {
   const palette = PALETTE[state];
   const uid = React.useId().replace(/:/g, '');
+  const showInnerDart = state === 'idle' || state === 'listening' || state === 'thinking' || state === 'working';
 
   return (
     <div
@@ -61,41 +65,50 @@ export const DeskPilotBuddy: React.FC<DeskPilotBuddyProps> = ({
         }
       >
         <defs>
-          <linearGradient id={`dp-grad-${uid}`} x1="12" y1="10" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+          <linearGradient id={`dp-grad-${uid}`} x1="12" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor={palette.top} />
             <stop offset="100%" stopColor={palette.bottom} />
           </linearGradient>
           <clipPath id={`dp-clip-${uid}`}>
-            <path d="M12 10 L46 21 C54 24 57 34 54 43 C51 52 41 57 31 54 C21 51 16 42 15 31 L12 10 Z" />
+            <path d={DELTA_OUTER_PATH} />
           </clipPath>
         </defs>
 
         {dashed ? (
-          <path
-            d="M12 10 L46 21 C54 24 57 34 54 43 C51 52 41 57 31 54 C21 51 16 42 15 31 L12 10 Z"
-            fill="rgba(255, 92, 53, 0.10)"
-            stroke="#FF5A36"
-            strokeWidth="2.5"
-            strokeDasharray="5 4"
-            strokeLinejoin="round"
-          />
+          <g>
+            <path
+              d={DELTA_OUTER_PATH}
+              fill="rgba(255, 92, 53, 0.10)"
+              stroke="#FF5A36"
+              strokeWidth="2.4"
+              strokeDasharray="5 4"
+              strokeLinejoin="round"
+            />
+            <path
+              d={DELTA_INNER_DART}
+              fill="rgba(255, 92, 53, 0.18)"
+              stroke="#FF5A36"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+          </g>
         ) : (
           <g>
             <path
-              d="M12 10 L46 21 C54 24 57 34 54 43 C51 52 41 57 31 54 C21 51 16 42 15 31 L12 10 Z"
+              d={DELTA_OUTER_PATH}
               fill={`url(#dp-grad-${uid})`}
               stroke="#FFFFFF"
-              strokeWidth="3.2"
+              strokeWidth="2.4"
               strokeLinejoin="round"
             />
-            <ellipse
-              cx="27"
-              cy="28"
-              rx="8"
-              ry="4.2"
-              transform="rotate(34 27 28)"
-              fill="rgba(255,255,255,0.28)"
-            />
+
+            {showInnerDart && (
+              <path
+                d={DELTA_INNER_DART}
+                fill="#FFFFFF"
+                strokeLinejoin="round"
+              />
+            )}
 
             {state === 'thinking' && (
               <g clipPath={`url(#dp-clip-${uid})`}>
@@ -112,23 +125,23 @@ export const DeskPilotBuddy: React.FC<DeskPilotBuddyProps> = ({
 
             {state === 'paused' && (
               <g fill="#FFFFFF">
-                <rect x="30" y="30" width="4" height="13" rx="1.5" />
-                <rect x="37" y="30" width="4" height="13" rx="1.5" />
+                <rect x="26.5" y="25.5" width="3.8" height="13" rx="1.5" />
+                <rect x="32.5" y="25.5" width="3.8" height="13" rx="1.5" />
               </g>
             )}
 
             {state === 'error' && (
               <g fill="#FFFFFF">
-                <rect x="33.5" y="28" width="4" height="10.5" rx="2" />
-                <circle cx="35.5" cy="43" r="2.3" />
+                <rect x="29.5" y="24" width="3.8" height="10.2" rx="1.9" />
+                <circle cx="31.4" cy="38.5" r="2.2" />
               </g>
             )}
 
             {state === 'done' && (
               <path
-                d="M28.5 36.5 L33.5 41.5 L42.5 31.5"
+                d="M25.5 32.5 L30 37 L39.5 27"
                 stroke="#FFFFFF"
-                strokeWidth="3.6"
+                strokeWidth="3.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />

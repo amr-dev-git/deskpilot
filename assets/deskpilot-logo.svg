@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="dp-grad" x1="12" y1="10" x2="52" y2="56" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FF704D" />
-      <stop offset="100%" stop-color="#F24726" />
+    <linearGradient id="dp-grad" x1="12" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF734F" />
+      <stop offset="100%" stop-color="#F04523" />
     </linearGradient>
   </defs>
   <path
-    d="M12 10 L46 21 C54 24 57 34 54 43 C51 52 41 57 31 54 C21 51 16 42 15 31 L12 10 Z"
+    d="M13 10.5 L54.5 32 L13 53.5 L23.5 32 Z"
     fill="url(#dp-grad)"
     stroke="#FFFFFF"
-    stroke-width="3.2"
+    stroke-width="2.4"
     stroke-linejoin="round"
   />
-  <ellipse cx="27" cy="28" rx="8" ry="4.2" transform="rotate(34 27 28)" fill="rgba(255,255,255,0.28)" />
+  <path d="M25.5 22 L42 32 L25.5 42 L30 32 Z" fill="#FFFFFF" />
 </svg>

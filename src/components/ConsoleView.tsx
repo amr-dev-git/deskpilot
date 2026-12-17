@@ -96,8 +96,18 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   else if (displayedEntry?.status === 'running') liveBuddyState = 'working';
   else if (displayedEntry?.status === 'done') liveBuddyState = 'done';
 
-  // Global keyboard shortcuts: Ctrl+Space to focus/listen, double-Esc to stop
+  // Global keyboard shortcuts: Ctrl+Space to focus/listen, double-Esc to stop + halt Windows executor
   useEffect(() => {
+    function triggerKill() {
+      setListening(false);
+      setPreviewState(null);
+      void fetch('/api/kill', { method: 'POST' }).catch(() => {});
+      void window.deskpilotDesktop?.emergencyStop?.();
+      if (pendingConfirm) {
+        void onConfirmHistory(pendingConfirm.id, false);
+      }
+    }
+
     function onKeyDown(e: KeyboardEvent) {
       if (e.ctrlKey && e.code === 'Space') {
         e.preventDefault();
@@ -105,17 +115,26 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
       } else if (e.key === 'Escape') {
         const now = Date.now();
         if (now - lastEscRef.current < 500) {
-          setListening(false);
-          setPreviewState(null);
-          if (pendingConfirm) {
-            void onConfirmHistory(pendingConfirm.id, false);
-          }
+          triggerKill();
         }
         lastEscRef.current = now;
       }
     }
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+
+    const offFocusVoice = window.deskpilotDesktop?.onFocusVoice?.(() => {
+      inputRef.current?.focus();
+      setListening(true);
+    });
+    const offKilled = window.deskpilotDesktop?.onKilled?.(() => {
+      triggerKill();
+    });
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      offFocusVoice?.();
+      offKilled?.();
+    };
   }, [pendingConfirm, onConfirmHistory]);
 
   // Simple stopwatch while awaiting confirmation or running

@@ -41,16 +41,19 @@
   </section>
 
   <section class="wrap">
-    <h2 id="install">Install & Local Stack</h2>
-    <p>DeskPilot runs with Node.js 22+, TypeScript, React, Tailwind CSS, and an Electron desktop shell (`electron/main.ts`). Local macros, action history, and per-app notes persist in an AES-256-GCM encrypted JSON vault.</p>
+    <h2 id="install">Install on Windows 10/11</h2>
+    <p>DeskPilot runs with Node.js 22+, TypeScript, React, Tailwind CSS, and an Electron desktop shell with native Win32 <code>SendInput</code> + Windows UI Automation execution. Local macros, history, and per-app notes persist in an AES-256-GCM encrypted vault.</p>
 <pre><code><span class="c"># 1. Install dependencies</span>
 npm install
 
 <span class="c"># 2. Configure optional environment variables</span>
 cp .env.example .env
 
-<span class="c"># 3. Start DeskPilot (Express + WebSocket + Vite React UI on port 3000)</span>
-npm run dev</code></pre>
+<span class="c"># 3. Launch DeskPilot Desktop on Windows (or npm run dev for web UI)</span>
+npm run desktop
+
+<span class="c"># 4. Build Windows Setup.exe &amp; Portable.exe installers (release/)</span>
+npm run dist:win</code></pre>
 
     <h2 id="modes">Four Operating Modes</h2>
     <p>Switch cleanly between dry preview, background automation, live input driving, and pointer-only guidance.</p>

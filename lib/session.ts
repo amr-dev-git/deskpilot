@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { WebSocketServer } from 'ws';
 import { matchInstant, parseAll } from './commands.js';
 import { evaluateCommand } from './safety.js';
+import { executeWindowsSteps, isWindowsNativeAvailable } from './windows-driver.js';
 import type { EncryptedLocalStore, ExecutedStep, Mode, Platform } from './storage.js';
 
 export const MODES: Mode[] = ['dry-run', 'background', 'drive', 'guide'];
@@ -253,6 +254,9 @@ export function attachProtocolWebSocket(wss: WebSocketServer, store: EncryptedLo
               timeout_s: 30,
             });
           } else {
+            if (isWindowsNativeAvailable()) {
+              await executeWindowsSteps(result.steps, { mode: currentMode, confirmations });
+            }
             send('computer.commands', {
               cmd_id: `cmd_${entry.id}`,
               mode: currentMode,
@@ -267,6 +271,13 @@ export function attachProtocolWebSocket(wss: WebSocketServer, store: EncryptedLo
           if (!pending) break;
           pendingConfirm.delete(confirmId);
           if (data.allow) {
+            if (isWindowsNativeAvailable()) {
+              await executeWindowsSteps(pending.steps, {
+                mode: currentMode,
+                confirmations,
+                confirmApproved: true,
+              });
+            }
             send('computer.commands', {
               cmd_id: `cmd_${pending.historyId}`,
               mode: currentMode,

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="dp-grad" x1="12" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF734F" />
+      <stop offset="100%" stop-color="#F04523" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M13 10.5 L54.5 32 L13 53.5 L23.5 32 Z"
+    fill="url(#dp-grad)"
+    stroke="#FFFFFF"
+    stroke-width="2.4"
+    stroke-linejoin="round"
+  />
+  <path d="M25.5 22 L42 32 L25.5 42 L30 32 Z" fill="#FFFFFF" />
+</svg>

@@ -1,0 +1,46 @@
+appId: dev.deskpilot.desktop
+productName: DeskPilot
+copyright: Copyright © 2026 DeskPilot Contributors
+
+extraMetadata:
+  main: dist-electron/electron/main.js
+
+directories:
+  output: release
+
+asar: true
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - docs/**/*
+  - assets/deskpilot-icon.*
+  - assets/deskpilot-logo.svg
+  - lib/tested_models.json
+  - benchmarks/*.json
+  - protocol/*.json
+  - LICENSE
+  - package.json
+
+win:
+  icon: assets/deskpilot-icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+    - target: portable
+      arch:
+        - x64
+  artifactName: DeskPilot-${version}-win-${arch}-${target}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: DeskPilot
+  installerIcon: assets/deskpilot-icon.ico
+  uninstallerIcon: assets/deskpilot-icon.ico
+  license: LICENSE

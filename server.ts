@@ -15,12 +15,20 @@ import {
   runDeskPilotText,
 } from './lib/session.js';
 import { EncryptedLocalStore, type Mode, type Platform } from './lib/storage.js';
+import {
+  captureWindowsUiaSnapshot,
+  executeWindowsSteps,
+  getNativeWindowsStatus,
+  triggerEmergencyStop,
+} from './lib/windows-driver.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.PORT || 3000);
-const HOST = '0.0.0.0';
+const DEFAULT_PORT = Number(process.env.PORT || 3000);
+const DEFAULT_HOST = '0.0.0.0';
 
-async function startServer() {
+export async function startServer(opts: { port?: number; host?: string } = {}) {
+  const port = opts.port ?? DEFAULT_PORT;
+  const host = opts.host ?? DEFAULT_HOST;
   const app = express();
   const store = new EncryptedLocalStore();
   await store.init();
@@ -37,6 +45,7 @@ async function startServer() {
       runtime: 'nodejs',
       stack: 'Electron + React + TypeScript',
       storage: store.getStorageInfo(),
+      windowsNative: getNativeWindowsStatus(),
       modes: MODES,
       ws_endpoint: '/v1/session',
       mcp_endpoint: '/api/mcp',
@@ -50,6 +59,7 @@ async function startServer() {
       notes: store.listNotes(),
       settings: store.getSettings(),
       storage: store.getStorageInfo(),
+      windowsNative: getNativeWindowsStatus(),
       mcpTools: MCP_TOOLS,
     });
   });
@@ -147,6 +157,10 @@ async function startServer() {
     });
     const denied = plan.steps.find((s) => s.verdict.action === 'deny');
     const confirmStep = plan.steps.find((s) => s.verdict.action === 'confirm');
+    const nativeResult =
+      !denied && !confirmStep
+        ? await executeWindowsSteps(plan.steps, { mode: mode as Mode, confirmations: Boolean(confirmations) })
+        : null;
     const entry = await store.addHistory({
       text: text.trim(),
       mode: mode as Mode,
@@ -159,9 +173,11 @@ async function startServer() {
         ? `Blocked: ${denied.verdict.reason}`
         : confirmStep
           ? `Awaiting confirmation: ${confirmStep.verdict.reason}`
-          : `Executed ${plan.steps.length} step${plan.steps.length === 1 ? '' : 's'} (${mode})`,
+          : nativeResult?.nativeAvailable && nativeResult.executedCount > 0
+            ? `Executed ${nativeResult.executedCount} Windows step${nativeResult.executedCount === 1 ? '' : 's'} (${mode})`
+            : `Executed ${plan.steps.length} step${plan.steps.length === 1 ? '' : 's'} (${mode})`,
     });
-    return res.status(201).json({ entry, plan });
+    return res.status(201).json({ entry, plan, nativeExecution: nativeResult });
   });
 
   app.post('/api/history/:id/confirm', async (req, res) => {
@@ -169,13 +185,26 @@ async function startServer() {
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: 'Invalid history entry id' });
     }
+    const existing = store.getHistory(id);
+    if (!existing) return res.status(404).json({ error: 'History entry not found' });
     const allow = Boolean(req.body?.allow);
+    let nativeResult = null;
+    if (allow) {
+      nativeResult = await executeWindowsSteps(existing.steps, {
+        mode: existing.mode,
+        confirmations: true,
+        confirmApproved: true,
+      });
+    }
     const updated = await store.updateHistory(id, {
       status: allow ? 'done' : 'dismissed',
-      summary: allow ? 'Confirmed and executed by user' : 'Cancelled at confirmation prompt',
+      summary: allow
+        ? nativeResult?.nativeAvailable && nativeResult.executedCount > 0
+          ? `Confirmed and executed ${nativeResult.executedCount} Windows step(s)`
+          : 'Confirmed and executed by user'
+        : 'Cancelled at confirmation prompt',
     });
-    if (!updated) return res.status(404).json({ error: 'History entry not found' });
-    return res.json({ entry: updated });
+    return res.json({ entry: updated, nativeExecution: nativeResult });
   });
 
   app.delete('/api/history', async (_req, res) => {
@@ -227,6 +256,10 @@ async function startServer() {
     }));
     const denied = steps.find((s) => s.verdict.action === 'deny');
     const confirmStep = steps.find((s) => s.verdict.action === 'confirm');
+    const nativeResult =
+      !denied && !confirmStep
+        ? await executeWindowsSteps(steps, { mode: macro.mode, confirmations: settings.confirmations })
+        : null;
     const entry = await store.addHistory({
       text: `Macro: ${macro.name}`,
       mode: macro.mode,
@@ -239,9 +272,11 @@ async function startServer() {
         ? `Blocked: ${denied.verdict.reason}`
         : confirmStep
           ? `Awaiting confirmation: ${confirmStep.verdict.reason}`
-          : `Ran macro "${macro.name}" (${steps.length} steps)`,
+          : nativeResult?.nativeAvailable && nativeResult.executedCount > 0
+            ? `Ran macro "${macro.name}" on Windows (${nativeResult.executedCount} steps)`
+            : `Ran macro "${macro.name}" (${steps.length} steps)`,
     });
-    return res.json({ macro, entry });
+    return res.json({ macro, entry, nativeExecution: nativeResult });
   });
 
   app.delete('/api/macros/:id', async (req, res) => {
@@ -295,9 +330,18 @@ async function startServer() {
     return res.json({ ok: true });
   });
 
+  app.post('/api/kill', async (_req, res) => {
+    const result = await triggerEmergencyStop();
+    return res.json({ ok: true, ...result });
+  });
+
   // Live Windows UIA Element Tree / Capture / Audio status
-  app.get('/api/ax', (_req, res) => {
-    res.json({
+  app.get('/api/ax', async (_req, res) => {
+    const live = await captureWindowsUiaSnapshot();
+    if (live) {
+      return res.json(live);
+    }
+    return res.json({
       backend: 'windows-uia-preview',
       focusedWindow: 'Directory',
       elements: [
@@ -328,13 +372,14 @@ async function startServer() {
   });
 
   // Static docs available under /docs
-  app.use('/docs', express.static(path.join(__dirname, 'docs'), { extensions: ['html'] }));
+  const docsDir = path.resolve(__dirname, process.env.DESKPILOT_EMBEDDED === '1' ? '../../docs' : 'docs');
+  app.use('/docs', express.static(docsDir, { extensions: ['html'] }));
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/v1/session' });
   attachProtocolWebSocket(wss, store);
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV !== 'production' && process.env.DESKPILOT_EMBEDDED !== '1') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
@@ -342,19 +387,29 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.join(__dirname, 'dist');
+    const distDir = path.resolve(__dirname, process.env.DESKPILOT_EMBEDDED === '1' ? '../../dist' : 'dist');
     app.use(express.static(distDir));
     app.use((_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  server.listen(PORT, HOST, () => {
-    console.log(`DeskPilot server listening on http://${HOST}:${PORT} (WebSocket /v1/session, MCP /api/mcp)`);
+  const boundPort = await new Promise<number>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      const addr = server.address();
+      const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+      console.log(`DeskPilot server listening on http://${host}:${actualPort} (WebSocket /v1/session, MCP /api/mcp)`);
+      resolve(actualPort);
+    });
   });
+
+  return { app, server, store, port: boundPort };
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start DeskPilot server:', err);
-  process.exit(1);
-});
+if (process.env.DESKPILOT_EMBEDDED !== '1') {
+  startServer().catch((err) => {
+    console.error('Failed to start DeskPilot server:', err);
+    process.exit(1);
+  });
+}

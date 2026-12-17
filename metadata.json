@@ -1,5 +1,8 @@
 {
   "name": "DeskPilot",
   "description": "Open-source voice and vision AI co-pilot for Windows desktop control.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

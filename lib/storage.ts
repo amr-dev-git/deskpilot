@@ -73,17 +73,41 @@ interface EncryptedEnvelope {
   data: string;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.DESKPILOT_DATA_DIR
+  ? path.resolve(process.env.DESKPILOT_DATA_DIR)
+  : path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.resolve(DATA_DIR, 'deskpilot-store.enc.json');
-if (!STORE_PATH.startsWith(DATA_DIR + path.sep)) {
+const LOCAL_KEY_PATH = path.resolve(DATA_DIR, '.vault.key');
+if (!STORE_PATH.startsWith(DATA_DIR + path.sep) || !LOCAL_KEY_PATH.startsWith(DATA_DIR + path.sep)) {
   throw new Error('Invalid storage path boundary');
 }
 
 // Ephemeral in-memory fallback when DESKPILOT_STORAGE_KEY is not configured in env
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+let desktopVaultSecret: string | null = null;
 
-function deriveKey(): Buffer {
-  const secret = process.env.DESKPILOT_STORAGE_KEY || EPHEMERAL_SECRET;
+async function ensureDesktopVaultSecret(): Promise<string> {
+  if (process.env.DESKPILOT_STORAGE_KEY) return process.env.DESKPILOT_STORAGE_KEY;
+  if (process.env.DESKPILOT_RUNTIME !== 'electron') return EPHEMERAL_SECRET;
+  if (desktopVaultSecret) return desktopVaultSecret;
+  try {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const existing = (await fs.readFile(LOCAL_KEY_PATH, 'utf8')).trim();
+    if (existing.length >= 32) {
+      desktopVaultSecret = existing;
+      return existing;
+    }
+  } catch {
+    // First desktop launch: generate machine-local vault key
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  await fs.writeFile(LOCAL_KEY_PATH, generated, { encoding: 'utf8', mode: 0o600 });
+  desktopVaultSecret = generated;
+  return generated;
+}
+
+function deriveKey(secretOverride?: string): Buffer {
+  const secret = secretOverride || process.env.DESKPILOT_STORAGE_KEY || desktopVaultSecret || EPHEMERAL_SECRET;
   return crypto.scryptSync(secret, 'deskpilot-local-encrypted-json-v1', 32);
 }
 
@@ -223,11 +247,12 @@ export class EncryptedLocalStore {
   async init(): Promise<void> {
     if (this.loaded) return;
     this.loaded = true;
+    const secret = await ensureDesktopVaultSecret();
     try {
       const raw = await fs.readFile(STORE_PATH, 'utf8');
       const env = JSON.parse(raw) as EncryptedEnvelope;
       if (env.v === 1 && env.alg === 'aes-256-gcm') {
-        const key = deriveKey();
+        const key = deriveKey(secret);
         const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(env.iv, 'base64'));
         decipher.setAuthTag(Buffer.from(env.tag, 'base64'));
         const decrypted = Buffer.concat([decipher.update(Buffer.from(env.data, 'base64')), decipher.final()]);
@@ -247,7 +272,8 @@ export class EncryptedLocalStore {
   private async persist(): Promise<void> {
     this.writeQueue = this.writeQueue.then(async () => {
       await fs.mkdir(DATA_DIR, { recursive: true });
-      const key = deriveKey();
+      const secret = await ensureDesktopVaultSecret();
+      const key = deriveKey(secret);
       const iv = crypto.randomBytes(12);
       const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
       const plaintext = Buffer.from(JSON.stringify(this.payload), 'utf8');
@@ -268,8 +294,12 @@ export class EncryptedLocalStore {
     return {
       backend: 'local-encrypted-json',
       cipher: 'aes-256-gcm',
-      keySource: process.env.DESKPILOT_STORAGE_KEY ? 'DESKPILOT_STORAGE_KEY (env)' : 'ephemeral-session-key',
-      file: 'data/deskpilot-store.enc.json',
+      keySource: process.env.DESKPILOT_STORAGE_KEY
+        ? 'DESKPILOT_STORAGE_KEY (env)'
+        : process.env.DESKPILOT_RUNTIME === 'electron'
+          ? 'desktop-local-vault-key'
+          : 'ephemeral-session-key',
+      file: process.env.DESKPILOT_DATA_DIR ? path.join(DATA_DIR, 'deskpilot-store.enc.json') : 'data/deskpilot-store.enc.json',
     };
   }
 
