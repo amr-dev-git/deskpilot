@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -371,8 +372,15 @@ export async function startServer(opts: { port?: number; host?: string } = {}) {
     });
   });
 
+  // Resolve application root reliably in dev (server.ts), dist-electron/server.js, and packaged app.asar
+  const appRoot = process.env.DESKPILOT_APP_ROOT
+    ? path.resolve(process.env.DESKPILOT_APP_ROOT)
+    : process.env.DESKPILOT_EMBEDDED === '1'
+      ? path.resolve(__dirname, '..')
+      : __dirname;
+
   // Static docs available under /docs
-  const docsDir = path.resolve(__dirname, process.env.DESKPILOT_EMBEDDED === '1' ? '../../docs' : 'docs');
+  const docsDir = path.join(appRoot, 'docs');
   app.use('/docs', express.static(docsDir, { extensions: ['html'] }));
 
   const server = http.createServer(app);
@@ -387,10 +395,17 @@ export async function startServer(opts: { port?: number; host?: string } = {}) {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, process.env.DESKPILOT_EMBEDDED === '1' ? '../../dist' : 'dist');
+    const distDir = path.join(appRoot, 'dist');
     app.use(express.static(distDir));
-    app.use((_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.use(async (_req, res) => {
+      try {
+        const html = await fs.readFile(path.join(distDir, 'index.html'), 'utf8');
+        res.type('html').send(html);
+      } catch (err) {
+        res
+          .status(500)
+          .send(`DeskPilot UI bundle not found at ${distDir}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     });
   }
 

@@ -24,9 +24,13 @@ export const DEFAULT_KEY_ENVS: Record<string, string[]> = {
   dashscope: ['DASHSCOPE_API_KEY'],
 };
 
+function getAppRoot(): string {
+  return process.env.DESKPILOT_APP_ROOT ? path.resolve(process.env.DESKPILOT_APP_ROOT) : process.cwd();
+}
+
 export async function loadTestedModels() {
   try {
-    const raw = await fs.readFile(path.resolve(process.cwd(), 'lib', 'tested_models.json'), 'utf8');
+    const raw = await fs.readFile(path.join(getAppRoot(), 'lib', 'tested_models.json'), 'utf8');
     return JSON.parse(raw);
   } catch {
     return { about: 'Tested models catalog', updated: '2026-12-15', models: { openrouter: [], vercel: [] } };
@@ -34,7 +38,7 @@ export async function loadTestedModels() {
 }
 
 export async function loadBenchmarksSummary() {
-  const dir = path.resolve(process.cwd(), 'benchmarks');
+  const dir = path.join(getAppRoot(), 'benchmarks');
   try {
     const entries = await fs.readdir(dir);
     const jsonFiles = entries.filter((f) => f.endsWith('.json')).sort();

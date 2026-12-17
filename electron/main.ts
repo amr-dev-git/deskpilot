@@ -4,7 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const APP_ROOT = path.resolve(__dirname, '../..');
+
+function getAppRoot(): string {
+  try {
+    return app.getAppPath() || path.resolve(__dirname, '../..');
+  } catch {
+    return path.resolve(__dirname, '../..');
+  }
+}
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -13,7 +20,7 @@ let isQuitting = false;
 let embeddedPort = 3000;
 
 function getIconPath(): string {
-  return path.join(APP_ROOT, 'assets', process.platform === 'win32' ? 'deskpilot-icon.ico' : 'deskpilot-icon.png');
+  return path.join(getAppRoot(), 'assets', process.platform === 'win32' ? 'deskpilot-icon.ico' : 'deskpilot-icon.png');
 }
 
 async function bootEmbeddedBackend(): Promise<number> {
@@ -22,6 +29,7 @@ async function bootEmbeddedBackend(): Promise<number> {
   }
   process.env.DESKPILOT_EMBEDDED = '1';
   process.env.DESKPILOT_RUNTIME = 'electron';
+  process.env.DESKPILOT_APP_ROOT = getAppRoot();
   process.env.DESKPILOT_DATA_DIR = path.join(app.getPath('userData'), 'data');
   if (app.isPackaged) {
     process.env.NODE_ENV = 'production';
@@ -77,7 +85,7 @@ function createWindow(port: number) {
 }
 
 function createTray() {
-  const trayIconPath = path.join(APP_ROOT, 'assets', 'deskpilot-icon.png');
+  const trayIconPath = path.join(getAppRoot(), 'assets', 'deskpilot-icon.png');
   const image = nativeImage.createFromPath(trayIconPath);
   if (image.isEmpty()) return;
 
