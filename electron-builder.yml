@@ -32,9 +32,10 @@ win:
     - target: portable
       arch:
         - x64
-  artifactName: DeskPilot-${version}-win-${arch}-${target}.${ext}
 
 nsis:
+  artifactName: DeskPilot-${version}-win-${arch}-Setup.${ext}
+  buildUniversalInstaller: false
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
@@ -44,3 +45,7 @@ nsis:
   installerIcon: assets/deskpilot-icon.ico
   uninstallerIcon: assets/deskpilot-icon.ico
   license: LICENSE
+
+portable:
+  artifactName: DeskPilot-${version}-win-${arch}-Portable.${ext}
+  buildUniversalInstaller: false
